@@ -182,7 +182,7 @@ class _RouteDetailsPageState extends State<RouteDetailsPage> {
             routePoints[i]
           );  
         }
-
+//
         final timestamps = pointsData
           .map((point) => point['timestamp'])
           .where((timestamp) => timestamp != null)
