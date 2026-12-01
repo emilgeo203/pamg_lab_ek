@@ -1,41 +1,33 @@
 import 'package:flutter/material.dart';
 
-import 'map.dart';
-
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage ({super.key});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final TextEditingController usernameController = TextEditingController();
-  final TextEditingController passwordController = TextEditingController();
+  final TextEditingController  usernameController = TextEditingController();
+  final TextEditingController  passwordController = TextEditingController();
 
   void login() {
-    final String username = usernameController.text;
-    final String password = passwordController.text;
+    String username = usernameController.text;
+    String password = passwordController.text;
 
     if (username == 'admin' && password == '1234') {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (context) => const MapPage()),
+      ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Prawidłowe dane logowania'))
       );
+      // Navigator.pushReplacement(
+      //   context,
+      //   MaterialPageRoute(builder: (context) => const MapPage()));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nieprawidłowe dane logowania')),
+        const SnackBar(content: Text('Nieprawidłowe dane logowania'))
       );
     }
   }
-
-  @override
-  void dispose() {
-    usernameController.dispose();
-    passwordController.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -52,12 +44,13 @@ class _LoginPageState extends State<LoginPage> {
                 style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 30),
+
               TextField(
                 controller: usernameController,
                 decoration: const InputDecoration(
-                  labelText: 'Login',
+                  labelText: 'login',
                   border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.person),
+                  prefixIcon: Icon(Icons.person)
                 ),
               ),
               const SizedBox(height: 20),
@@ -65,21 +58,20 @@ class _LoginPageState extends State<LoginPage> {
                 controller: passwordController,
                 obscureText: true,
                 decoration: const InputDecoration(
-                  labelText: 'Hasło',
+                  labelText: 'Password',
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.lock),
                 ),
               ),
               const SizedBox(height: 20),
+
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: login,
                   child: const Padding(
                     padding: EdgeInsets.all(15),
-                    child: Text('Zaloguj', style: TextStyle(fontSize: 18)),
-                  ),
-                ),
+                    child: Text('Log in', style: TextStyle(fontSize: 18)))),
               ),
             ],
           ),

@@ -1,15 +1,16 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:convert';
+import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:flutter/material.dart';
 
 import 'login.dart';
+import 'results.dart';
 
 class MapPage extends StatefulWidget {
   const MapPage({super.key});
@@ -19,24 +20,30 @@ class MapPage extends StatefulWidget {
 }
 
 class _MapPageState extends State<MapPage> {
+  bool showOrtofoto = false;
   final MapController mapController = MapController();
   StreamSubscription<Position>? positionStream;
-  final List<Position> routePoints = [];
+  List<Position> routePoints = [];
   bool isMeasuring = false;
 
-  void showMessage(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  @override
+  void dispose() {
+    positionStream?.cancel();
+    super.dispose();
   }
 
-  // ---------------- POMIAR GPS ----------------
-
   Future<void> startMeasurement() async {
-    if (isMeasuring) return;
+    if (isMeasuring) {
+      return;
+    }
 
-    final bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+
     if (!serviceEnabled) {
-      showMessage('Lokalizacja telefonu jest wyłączona');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Lokalizacja telefonu jest wyłączona')),
+      );
       return;
     }
 
@@ -46,12 +53,17 @@ class _MapPageState extends State<MapPage> {
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      showMessage('Brak uprawnień do lokalizacji');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Brak uprawnień do udostępnienia lokalizacji'),
+        ),
+      );
       return;
     }
 
+    routePoints.clear();
     setState(() {
-      routePoints.clear();
       isMeasuring = true;
     });
 
@@ -66,26 +78,37 @@ class _MapPageState extends State<MapPage> {
     positionStream =
         Geolocator.getPositionStream(locationSettings: locationSettings)
             .listen((Position position) {
-      if (!isMeasuring) return;
-      setState(() {
-        routePoints.add(position);
-      });
-      if (firstPosition) {
-        mapController.move(LatLng(position.latitude, position.longitude), 17);
-        firstPosition = false;
-      }
-    });
-
-    showMessage('Pomiar rozpoczęty');
+              if (!isMeasuring) {
+                return;
+              }
+              setState(() {
+                routePoints.add(position);
+              });
+              if (firstPosition) {
+                mapController.move(
+                  LatLng(position.latitude, position.longitude),
+                  17,
+                );
+                firstPosition = false;
+              }
+              print(
+                'Pozycja: '
+                '${position.latitude}'
+                '${position.longitude}'
+                '${position.timestamp}',
+              );
+            });
   }
 
   void stopMeasurement() {
-    positionStream?.cancel();
+    positionStream?.cancel(); //positionStream?.cancel();
     positionStream = null;
     setState(() {
       isMeasuring = false;
+      //routePoints.clear(); bo moze byc przycisk reset
     });
-    showMessage('Pomiar zakończony, zapisano punktów: ${routePoints.length}');
+    print('Pomiar został zakończony');
+    print('Liczba zapisanych punktów: ${routePoints.length}');
   }
 
   void resetMeasurement() {
@@ -95,72 +118,84 @@ class _MapPageState extends State<MapPage> {
       isMeasuring = false;
       routePoints.clear();
     });
-    showMessage('Trasa została wyczyszczona');
+    print('Pomiar i trasa zostały zresetowane');
   }
-
-  // ---------------- ZAPIS I EKSPORT ----------------
 
   Future<void> saveMeasurement() async {
     if (routePoints.length < 2) {
-      showMessage('Brak trasy do zapisania');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Brak trasy do zapisania')),
+      ); //przecinek po context??
       return;
     }
-
+    //-----------------------------------------DEFINICJA PLIKU
     final geoJson = {
-      'type': 'Feature',
-      'properties': {
-        'created_at': DateTime.now().toIso8601String(),
-        'points_count': routePoints.length,
-        'points': routePoints.map((p) {
+      "type": "Feature",
+      "properties": {
+        "created_at": DateTime.now().toIso8601String(),
+        "points_count": routePoints.length,
+        "points": routePoints.map((position) {
           return {
-            'latitude': p.latitude,
-            'longitude': p.longitude,
-            'timestamp': p.timestamp.toIso8601String(),
-            'accuracy': p.accuracy,
-            'altitude': p.altitude,
-            'speed': p.speed,
+            "latitude": position.latitude,
+            "longitude": position.longitude,
+            "timestamp": position.timestamp.toIso8601String(),
+            "accuracy": position.accuracy,
+            "altitude": position.altitude,
+            "speed": position.speed,
           };
         }).toList(),
       },
-      'geometry': {
-        'type': 'LineString',
-        'coordinates':
-            routePoints.map((p) => [p.longitude, p.latitude]).toList(),
+      "geometry": {
+        "type": "LineString",
+        "coordinates": routePoints.map((position) {
+          return [position.longitude, position.latitude];
+        }).toList(),
       },
     };
+    //-----------------------------------------OKRESLANIE SCIEZKI I NAZWY ZAPISU PLIKU
+    final directory = await getApplicationDocumentsDirectory();
+    final timestamp = DateTime.now()
+        .toString()
+        .replaceAll(':', "-")
+        .replaceAll('.', '-');
 
-    try {
-      final directory = await getApplicationDocumentsDirectory();
-      final timestamp = DateTime.now()
-          .toString()
-          .replaceAll(':', '-')
-          .replaceAll('.', '-')
-          .replaceAll(' ', '_');
-      final file = File('${directory.path}/trasa_$timestamp.geojson');
-      await file.writeAsString(jsonEncode(geoJson));
-      showMessage('Trasa została zapisana:\n${file.path}');
-    } catch (e) {
-      showMessage('Błąd zapisu: $e');
-    }
+    final file = File('${directory.path}/trasa_$timestamp.geojson');
+
+    await file.writeAsString(jsonEncode(geoJson));
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Trasa została zapisana\n${file.path}')),
+    );
   }
 
-  Future<void> exportRoutes() async {
+  //-----------------------------------------FUNKCJA EKSPORTOWANIA
+  // wywala funkcje na poczatku _MapPageState bo nie majeszcze builda
+  Future<void> exportRoute() async {
     try {
       final directory = await getApplicationDocumentsDirectory();
       final files = directory
           .listSync()
           .whereType<File>()
-          .where((file) {
-            final name = file.path.split(Platform.pathSeparator).last;
-            return name.startsWith('trasa_') && name.endsWith('.geojson');
-          })
+          .where(
+            (file) =>
+                file.path.endsWith('.geojson') &&
+                file.path
+                    .split(Platform.pathSeparator)
+                    .last
+                    .startsWith('trasa_'),
+          )
           .toList();
-
       if (files.isEmpty) {
-        showMessage('Brak zapisanych tras do eksportu');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Brak zapisanych tras do wyswietlenia lub eksportu'),
+          ),
+        );
         return;
       }
-
       await SharePlus.instance.share(
         ShareParams(
           title: 'Eksport tras',
@@ -169,28 +204,11 @@ class _MapPageState extends State<MapPage> {
         ),
       );
     } catch (e) {
-      showMessage('Błąd eksportu: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Błąd eksportu: $e')));
     }
   }
-
-  // ---------------- NAWIGACJA ----------------
-
-  void logout() {
-    positionStream?.cancel();
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (context) => const LoginPage()),
-      (route) => false,
-    );
-  }
-
-  @override
-  void dispose() {
-    positionStream?.cancel();
-    super.dispose();
-  }
-
-  // ---------------- WIDOK ----------------
 
   @override
   Widget build(BuildContext context) {
@@ -198,16 +216,32 @@ class _MapPageState extends State<MapPage> {
       appBar: AppBar(
         title: const Text('WalkTracker'),
         actions: [
+          IconButton(
+            icon: Icon(showOrtofoto ? Icons.map : Icons.satellite_alt),
+            tooltip: showOrtofoto
+                ? 'Przełącz na OSM'
+                : 'Przełącz na ortofotomapę',
+            onPressed: () {
+              setState(() {
+                showOrtofoto = !showOrtofoto;
+              });
+            },
+          ),
+
           PopupMenuButton<String>(
             icon: const Icon(Icons.account_circle),
             tooltip: 'Menu',
             onSelected: (value) {
               if (value == 'logout') {
-                logout();
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(builder: (context) => const LoginPage()),
+                  (route) => false,
+                );
               }
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem<String>(
+            itemBuilder: (context) => [
+              const PopupMenuItem<String>(
                 value: 'logout',
                 child: Row(
                   children: [
@@ -222,36 +256,90 @@ class _MapPageState extends State<MapPage> {
           const SizedBox(width: 5),
         ],
       ),
-      body: FlutterMap(
-        mapController: mapController,
-        options: const MapOptions(
-          initialCenter: LatLng(52.23, 21.05),
-          initialZoom: 12,
-          minZoom: 5,
-          maxZoom: 19,
-        ),
+      body: Stack(
         children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'com.example.pamg_labs',
-            maxZoom: 19,
-          ),
-          PolylineLayer(
-            polylines: [
-              if (routePoints.length >= 2)
-                Polyline(
-                  points: routePoints
-                      .map((p) => LatLng(p.latitude, p.longitude))
-                      .toList(),
-                  strokeWidth: 5,
-                  color: Colors.blue,
+          FlutterMap(
+            mapController: mapController,
+            options: const MapOptions(
+              initialCenter: LatLng(52.23, 21.05),
+              initialZoom: 12,
+              minZoom: 5,
+              maxZoom: 19,
+            ),
+            children: [
+              if (!showOrtofoto)
+                TileLayer(
+                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  userAgentPackageName: 'com.example.pamg_lab',
+                  maxZoom: 19,
                 ),
+              if (showOrtofoto)
+                TileLayer(
+                  wmsOptions: WMSTileLayerOptions(
+                    baseUrl: 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution',
+                    layers: const ['Raster'],
+                    format: 'image/jpeg',
+                    transparent: false,
+                    version: '1.3.0',
+                  ),
+                  userAgentPackageName: 'com.example.pamg_lab',
+                ),
+
+              PolylineLayer(
+                polylines: [
+                  if (routePoints.length >= 2)
+                    Polyline(
+                      points: routePoints
+                          .map(
+                            (position) =>
+                                LatLng(position.latitude, position.longitude),
+                          )
+                          .toList(),
+                      strokeWidth: 5,
+                    ),
+                ],
+              ),
+
+              RichAttributionWidget(
+                attributions: [
+                  if (!showOrtofoto)
+                    const TextSourceAttribution('OSM contributes'),
+                  if (showOrtofoto)
+                    const TextSourceAttribution('geoportal.gov.pl'),
+                ],
+              ),
             ],
           ),
-          const RichAttributionWidget(
-            attributions: [
-              TextSourceAttribution('OpenStreetMap contributors'),
-            ],
+          Positioned(
+            right: 15,
+            bottom: 90,
+            child: Column(
+              children: [
+                FloatingActionButton(
+                  heroTag: 'zoom in',
+                  mini: true,
+                  onPressed: () {
+                    mapController.move(
+                      mapController.camera.center,
+                      mapController.camera.zoom + 1,
+                    );
+                  },
+                  child: const Icon(Icons.add),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton(
+                  heroTag: 'zoom out',
+                  mini: true,
+                  onPressed: () {
+                    mapController.move(
+                      mapController.camera.center,
+                      mapController.camera.zoom - 1,
+                    );
+                  },
+                  child: const Icon(Icons.remove),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -260,10 +348,7 @@ class _MapPageState extends State<MapPage> {
           mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             IconButton(
-              icon: Icon(
-                Icons.play_arrow,
-                color: isMeasuring ? Colors.green : null,
-              ),
+              icon: const Icon(Icons.play_arrow),
               tooltip: 'Rozpocznij pomiar',
               onPressed: startMeasurement,
             ),
@@ -278,11 +363,6 @@ class _MapPageState extends State<MapPage> {
               onPressed: saveMeasurement,
             ),
             IconButton(
-              icon: const Icon(Icons.file_download),
-              tooltip: 'Eksportuj trasy',
-              onPressed: exportRoutes,
-            ),
-            IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: 'Resetuj pomiar',
               onPressed: resetMeasurement,
@@ -290,7 +370,22 @@ class _MapPageState extends State<MapPage> {
             IconButton(
               icon: const Icon(Icons.analytics),
               tooltip: 'Wyniki',
-              onPressed: () => showMessage('Strona w tworzeniu'),
+              onPressed: () {
+                // ScaffoldMessenger.of(context).showSnackBar(
+                //   const SnackBar(
+                //     content: Text('Strona w tworzeniu')
+                //   )
+                // );
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const ResultsPage()),
+                );
+              },
+            ),
+            IconButton(
+              icon: const Icon(Icons.file_download),
+              tooltip: 'Eksportuj',
+              onPressed: exportRoute, 
             ),
           ],
         ),
